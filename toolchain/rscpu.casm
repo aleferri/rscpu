@@ -1,0 +1,1139 @@
+// RSCPU - definizione per casmeleon
+// Generato da gen_casm.py, tabelle di rscpu-isa.md revisione 0.4
+// La lunghezza dell'istruzione e' nei due bit alti dell'opcode.
+
+.num 16 "0x" ""
+.num 2 "0b" ""
+
+.set Regs {
+    AC;
+    BP;
+    CH;
+}
+
+// ---- byte flex: modo nei bit 7:6, D o offset nei bit 5:0
+
+.inline F_DIR
+.with ( d : Ints ) -> {
+    .if d < 0 || d > 63 {
+        .error d, "la forma diretta copre solo la scratchpad 0..63";
+    }
+    .return d;
+}
+
+.inline F_DIR16
+.with ( d : Ints ) -> {
+    .if d == 63 {
+        .error d, "accesso a 16 bit con D = 63 riservato, usa la forma assoluta";
+    }
+    .return .expr F_DIR( d );
+}
+
+.inline F_BPD
+.with ( d : Ints ) -> {
+    .return 0x40 + .expr F_DIR( d );
+}
+
+.inline F_PTR
+.with ( p : Ints, n : Ints ) -> {
+    .if n < 0 || n > 63 {
+        .error n, "offset del modo puntatore fuori da 0..63";
+    }
+    .if p == 0 {
+        .return 0x80 + n;
+    } .else {
+        .if p == 2 {
+            .return 0xC0 + n;
+        } .else {
+            .error p, "solo (0) e (2) sono slot puntatore";
+        }
+    }
+    .return 0;
+}
+
+.inline CK_IMM8
+.with ( k : Ints ) -> {
+    .if k < 0 || k > 255 {
+        .error k, "immediato a 8 bit fuori da 0..255";
+    }
+    .return k;
+}
+
+.inline CK_ADDR
+.with ( a : Ints ) -> {
+    .if a < 0 || a > 65535 {
+        .error a, "indirizzo fuori dai 64 KB";
+    }
+    .return a;
+}
+
+.inline REL_FAR
+.with ( delta : Ints ) -> {
+    .error delta, "salto relativo fuori portata, spiazzamento a 16 bit";
+    .return 0;
+}
+
+.inline REL8
+.with ( t : Ints, here : Ints ) -> {
+    // il meno unario non e' supportato: il controllo di portata sta
+    // sulla differenza a 16 bit non segnata, valida se <= 127 o >= 0xFF80
+    // t == 0 significa simbolo non ancora risolto nella prima passata:
+    // controllare la portata li' abortirebbe la compilazione di ogni
+    // salto in avanti, quindi il controllo vale solo sui simboli noti
+    .if t != 0 {
+        .if ( ( t - here - 2 ) & 0xFFFF ) > 127 {
+            .if ( ( t - here - 2 ) & 0xFFFF ) < 0xFF80 {
+                .return .expr REL_FAR( ( t - here - 2 ) & 0xFFFF );
+            }
+        }
+    }
+    .return ( t - here - 2 ) & 0xFF;
+}
+
+// ---- forme flex: d diretto, (d),BP indicizzato, (p),n puntatore
+
+.opcode LDA {{ d }}
+.with ( d : Ints ) -> {
+    .if d > 63 {
+        .out [ 0xC0, .expr CK_ADDR( d ) & 0xFF, d >> 8 ];
+    } .else {
+        .out [ 0x40, .expr F_DIR16( d ) ];
+    }
+}
+
+.opcode LDA {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x40, .expr F_BPD( d ) ];
+}
+
+.opcode LDA {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x40, .expr F_PTR( p, n ) ];
+}
+
+.opcode STA {{ d }}
+.with ( d : Ints ) -> {
+    .if d > 63 {
+        .out [ 0xC1, .expr CK_ADDR( d ) & 0xFF, d >> 8 ];
+    } .else {
+        .out [ 0x41, .expr F_DIR16( d ) ];
+    }
+}
+
+.opcode STA {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x41, .expr F_BPD( d ) ];
+}
+
+.opcode STA {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x41, .expr F_PTR( p, n ) ];
+}
+
+.opcode ADD {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x42, .expr F_DIR16( d ) ];
+}
+
+.opcode ADD {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x42, .expr F_BPD( d ) ];
+}
+
+.opcode ADD {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x42, .expr F_PTR( p, n ) ];
+}
+
+.opcode SUB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x43, .expr F_DIR16( d ) ];
+}
+
+.opcode SUB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x43, .expr F_BPD( d ) ];
+}
+
+.opcode SUB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x43, .expr F_PTR( p, n ) ];
+}
+
+.opcode CMP {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x44, .expr F_DIR16( d ) ];
+}
+
+.opcode CMP {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x44, .expr F_BPD( d ) ];
+}
+
+.opcode CMP {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x44, .expr F_PTR( p, n ) ];
+}
+
+.opcode AND {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x45, .expr F_DIR16( d ) ];
+}
+
+.opcode AND {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x45, .expr F_BPD( d ) ];
+}
+
+.opcode AND {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x45, .expr F_PTR( p, n ) ];
+}
+
+.opcode ORA {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x46, .expr F_DIR16( d ) ];
+}
+
+.opcode ORA {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x46, .expr F_BPD( d ) ];
+}
+
+.opcode ORA {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x46, .expr F_PTR( p, n ) ];
+}
+
+.opcode EOR {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x47, .expr F_DIR16( d ) ];
+}
+
+.opcode EOR {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x47, .expr F_BPD( d ) ];
+}
+
+.opcode EOR {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x47, .expr F_PTR( p, n ) ];
+}
+
+.opcode TST {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x48, .expr F_DIR16( d ) ];
+}
+
+.opcode TST {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x48, .expr F_BPD( d ) ];
+}
+
+.opcode TST {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x48, .expr F_PTR( p, n ) ];
+}
+
+.opcode LDB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x49, .expr F_DIR16( d ) ];
+}
+
+.opcode LDB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x49, .expr F_BPD( d ) ];
+}
+
+.opcode LDB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x49, .expr F_PTR( p, n ) ];
+}
+
+.opcode STB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x4A, .expr F_DIR16( d ) ];
+}
+
+.opcode STB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4A, .expr F_BPD( d ) ];
+}
+
+.opcode STB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4A, .expr F_PTR( p, n ) ];
+}
+
+.opcode ADDB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x4B, .expr F_DIR16( d ) ];
+}
+
+.opcode ADDB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4B, .expr F_BPD( d ) ];
+}
+
+.opcode ADDB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4B, .expr F_PTR( p, n ) ];
+}
+
+.opcode SUBB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x4C, .expr F_DIR16( d ) ];
+}
+
+.opcode SUBB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4C, .expr F_BPD( d ) ];
+}
+
+.opcode SUBB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4C, .expr F_PTR( p, n ) ];
+}
+
+.opcode CMPB {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x4D, .expr F_DIR16( d ) ];
+}
+
+.opcode CMPB {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4D, .expr F_BPD( d ) ];
+}
+
+.opcode CMPB {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4D, .expr F_PTR( p, n ) ];
+}
+
+.opcode LDC {{ d }}
+.with ( d : Ints ) -> {
+    .if d > 63 {
+        .out [ 0xC6, .expr CK_ADDR( d ) & 0xFF, d >> 8 ];
+    } .else {
+        .out [ 0x4E, .expr F_DIR( d ) ];
+    }
+}
+
+.opcode LDC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4E, .expr F_BPD( d ) ];
+}
+
+.opcode LDC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4E, .expr F_PTR( p, n ) ];
+}
+
+.opcode STC {{ d }}
+.with ( d : Ints ) -> {
+    .if d > 63 {
+        .out [ 0xC7, .expr CK_ADDR( d ) & 0xFF, d >> 8 ];
+    } .else {
+        .out [ 0x4F, .expr F_DIR( d ) ];
+    }
+}
+
+.opcode STC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x4F, .expr F_BPD( d ) ];
+}
+
+.opcode STC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x4F, .expr F_PTR( p, n ) ];
+}
+
+.opcode ADDC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x50, .expr F_DIR( d ) ];
+}
+
+.opcode ADDC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x50, .expr F_BPD( d ) ];
+}
+
+.opcode ADDC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x50, .expr F_PTR( p, n ) ];
+}
+
+.opcode SUBC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x51, .expr F_DIR( d ) ];
+}
+
+.opcode SUBC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x51, .expr F_BPD( d ) ];
+}
+
+.opcode SUBC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x51, .expr F_PTR( p, n ) ];
+}
+
+.opcode CMPC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x52, .expr F_DIR( d ) ];
+}
+
+.opcode CMPC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x52, .expr F_BPD( d ) ];
+}
+
+.opcode CMPC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x52, .expr F_PTR( p, n ) ];
+}
+
+.opcode INC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x53, .expr F_DIR16( d ) ];
+}
+
+.opcode INC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x53, .expr F_BPD( d ) ];
+}
+
+.opcode INC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x53, .expr F_PTR( p, n ) ];
+}
+
+.opcode DEC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x54, .expr F_DIR16( d ) ];
+}
+
+.opcode DEC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x54, .expr F_BPD( d ) ];
+}
+
+.opcode DEC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x54, .expr F_PTR( p, n ) ];
+}
+
+.opcode INCC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x55, .expr F_DIR( d ) ];
+}
+
+.opcode INCC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x55, .expr F_BPD( d ) ];
+}
+
+.opcode INCC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x55, .expr F_PTR( p, n ) ];
+}
+
+.opcode DECC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x56, .expr F_DIR( d ) ];
+}
+
+.opcode DECC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x56, .expr F_BPD( d ) ];
+}
+
+.opcode DECC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x56, .expr F_PTR( p, n ) ];
+}
+
+.opcode STZ {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x57, .expr F_DIR16( d ) ];
+}
+
+.opcode STZ {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x57, .expr F_BPD( d ) ];
+}
+
+.opcode STZ {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x57, .expr F_PTR( p, n ) ];
+}
+
+.opcode STZC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x58, .expr F_DIR( d ) ];
+}
+
+.opcode STZC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x58, .expr F_BPD( d ) ];
+}
+
+.opcode STZC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x58, .expr F_PTR( p, n ) ];
+}
+
+.opcode ADC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x59, .expr F_DIR16( d ) ];
+}
+
+.opcode ADC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x59, .expr F_BPD( d ) ];
+}
+
+.opcode ADC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x59, .expr F_PTR( p, n ) ];
+}
+
+.opcode SBC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x5A, .expr F_DIR16( d ) ];
+}
+
+.opcode SBC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x5A, .expr F_BPD( d ) ];
+}
+
+.opcode SBC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x5A, .expr F_PTR( p, n ) ];
+}
+
+.opcode DNZ {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x5B, .expr F_DIR16( d ) ];
+}
+
+.opcode DNZ {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x5B, .expr F_BPD( d ) ];
+}
+
+.opcode DNZ {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x5B, .expr F_PTR( p, n ) ];
+}
+
+.opcode DNZC {{ d }}
+.with ( d : Ints ) -> {
+    .out [ 0x5C, .expr F_DIR( d ) ];
+}
+
+.opcode DNZC {{ ( d ) , r }}
+.with ( d : Ints, r : Regs ) -> {
+    .if r != BP {
+        .error d, "il modo indicizzato usa solo BP";
+    }
+    .out [ 0x5C, .expr F_BPD( d ) ];
+}
+
+.opcode DNZC {{ ( p ) , n }}
+.with ( p : Ints, n : Ints ) -> {
+    .out [ 0x5C, .expr F_PTR( p, n ) ];
+}
+
+// ---- forma assoluta forzata con >
+
+.opcode LDA {{ > a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC0, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+.opcode STA {{ > a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC1, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+.opcode LDC {{ > a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC6, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+.opcode STC {{ > a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC7, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+// ---- immediati a 8 bit
+
+.opcode LDA {{ # k }}
+.with ( k : Ints ) -> {
+    .if k > 255 {
+        .out [ 0xC2, k & 0xFF, k >> 8 ];
+    } .else {
+        .out [ 0x90, .expr CK_IMM8( k ) ];
+    }
+}
+
+.opcode ADD {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x91, .expr CK_IMM8( k ) ];
+}
+
+.opcode SUB {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x92, .expr CK_IMM8( k ) ];
+}
+
+.opcode CMP {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x93, .expr CK_IMM8( k ) ];
+}
+
+.opcode AND {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x94, .expr CK_IMM8( k ) ];
+}
+
+.opcode ORA {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x95, .expr CK_IMM8( k ) ];
+}
+
+.opcode EOR {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x96, .expr CK_IMM8( k ) ];
+}
+
+.opcode TST {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x97, .expr CK_IMM8( k ) ];
+}
+
+.opcode ADDB {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x98, .expr CK_IMM8( k ) ];
+}
+
+.opcode SUBB {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x99, .expr CK_IMM8( k ) ];
+}
+
+.opcode CMPB {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9A, .expr CK_IMM8( k ) ];
+}
+
+.opcode LDC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9B, .expr CK_IMM8( k ) ];
+}
+
+.opcode ADDC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9C, .expr CK_IMM8( k ) ];
+}
+
+.opcode CMPC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9D, .expr CK_IMM8( k ) ];
+}
+
+.opcode ADC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xA0, .expr CK_IMM8( k ) ];
+}
+
+.opcode SBC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xA1, .expr CK_IMM8( k ) ];
+}
+
+.opcode ANDC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xA2, .expr CK_IMM8( k ) ];
+}
+
+.opcode ORC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xA3, .expr CK_IMM8( k ) ];
+}
+
+.opcode EORC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xA4, .expr CK_IMM8( k ) ];
+}
+
+// SUBC #k non ha opcode: e' ADDC del complemento modulo 256
+.opcode SUBC {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9C, ( 0x100 - .expr CK_IMM8( k ) ) & 0xFF ];
+}
+
+// ---- immediati a 16 bit
+
+.opcode LDA {{ # # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xC2, .expr CK_ADDR( k ) & 0xFF, k >> 8 ];
+}
+
+.opcode LDB {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0xC5, .expr CK_ADDR( k ) & 0xFF, k >> 8 ];
+}
+
+// ---- forme con operando implicito (BP)
+
+.opcode LDA {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x0C ];
+}
+
+.opcode STA {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x0D ];
+}
+
+.opcode LDC {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x0E ];
+}
+
+.opcode STC {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x0F ];
+}
+
+.opcode STZ {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x12 ];
+}
+
+.opcode STZC {{ ( r ) }}
+.with ( r : Regs ) -> {
+    .if r != BP {
+        .error r, "l'operando implicito e' solo (BP)";
+    }
+    .out [ 0x13 ];
+}
+
+// ---- forme registro
+
+.opcode JMP {{ r }}
+.with ( r : Regs ) -> {
+    .if r == BP {
+        .out [ 0x04 ];
+    } .else {
+        .error r, "registro non valido per questa forma";
+    }
+}
+
+.opcode JSR {{ r }}
+.with ( r : Regs ) -> {
+    .if r == BP {
+        .out [ 0x05 ];
+    } .else {
+        .error r, "registro non valido per questa forma";
+    }
+}
+
+.opcode LDB {{ r }}
+.with ( r : Regs ) -> {
+    .if r == AC {
+        .out [ 0x06 ];
+    } .else {
+        .error r, "registro non valido per questa forma";
+    }
+}
+
+.opcode LDA {{ r }}
+.with ( r : Regs ) -> {
+    .if r == BP {
+        .out [ 0x07 ];
+    } .else {
+        .if r == CH {
+            .out [ 0x08 ];
+        } .else {
+            .error r, "registro non valido per questa forma";
+        }
+    }
+}
+
+.opcode LDC {{ r }}
+.with ( r : Regs ) -> {
+    .if r == AC {
+        .out [ 0x09 ];
+    } .else {
+        .error r, "registro non valido per questa forma";
+    }
+}
+
+// ---- salti assoluti
+
+.opcode JMP {{ a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC3, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+.opcode JSR {{ a }}
+.with ( a : Ints ) -> {
+    .out [ 0xC4, .expr CK_ADDR( a ) & 0xFF, a >> 8 ];
+}
+
+// ---- branch relativi e DJNZ
+
+.opcode BRA {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x80, .expr REL8( t, .addr ) ];
+}
+
+.opcode BEQ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x81, .expr REL8( t, .addr ) ];
+}
+
+.opcode BNE {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x82, .expr REL8( t, .addr ) ];
+}
+
+.opcode BCS {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x83, .expr REL8( t, .addr ) ];
+}
+
+.opcode BCC {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x84, .expr REL8( t, .addr ) ];
+}
+
+.opcode BVS {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x85, .expr REL8( t, .addr ) ];
+}
+
+.opcode BVC {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x86, .expr REL8( t, .addr ) ];
+}
+
+.opcode BMI {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x87, .expr REL8( t, .addr ) ];
+}
+
+.opcode BPL {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x88, .expr REL8( t, .addr ) ];
+}
+
+.opcode BLT {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x89, .expr REL8( t, .addr ) ];
+}
+
+.opcode BGE {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x8A, .expr REL8( t, .addr ) ];
+}
+
+.opcode BCHZ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x8B, .expr REL8( t, .addr ) ];
+}
+
+.opcode BCHNZ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x8C, .expr REL8( t, .addr ) ];
+}
+
+.opcode BBZ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x8D, .expr REL8( t, .addr ) ];
+}
+
+.opcode BBNZ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x8E, .expr REL8( t, .addr ) ];
+}
+
+.opcode DJNZ {{ t }}
+.with ( t : Ints ) -> {
+    .out [ 0x9E, .expr REL8( t, .addr ) ];
+}
+
+// ---- flag
+
+.opcode FLG {{ # k }}
+.with ( k : Ints ) -> {
+    .out [ 0x9F, .expr CK_IMM8( k ) ];
+}
+
+.opcode CLC {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x01 ];
+}
+
+.opcode CLV {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x02 ];
+}
+
+.opcode CLZ {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x04 ];
+}
+
+.opcode CLI {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x08 ];
+}
+
+.opcode SEC {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x10 ];
+}
+
+.opcode SEI {{ }}
+.with ( ) -> {
+    .out [ 0x9F, 0x80 ];
+}
+
+// ---- implicite
+
+.opcode NOP {{ }}
+.with ( ) -> {
+    .out [ 0x00 ];
+}
+
+.opcode RET {{ }}
+.with ( ) -> {
+    .out [ 0x01 ];
+}
+
+.opcode RTI {{ }}
+.with ( ) -> {
+    .out [ 0x02 ];
+}
+
+.opcode SWI {{ }}
+.with ( ) -> {
+    .out [ 0x03 ];
+}
+
+.opcode ROL {{ }}
+.with ( ) -> {
+    .out [ 0x0A ];
+}
+
+.opcode ROR {{ }}
+.with ( ) -> {
+    .out [ 0x0B ];
+}
+
+.opcode TCB {{ }}
+.with ( ) -> {
+    .out [ 0x10 ];
+}
+
+.opcode TBC {{ }}
+.with ( ) -> {
+    .out [ 0x11 ];
+}
+
+.opcode ASL {{ }}
+.with ( ) -> {
+    .out [ 0x14 ];
+}
+
+.opcode LSR {{ }}
+.with ( ) -> {
+    .out [ 0x15 ];
+}
+
+.opcode ASR {{ }}
+.with ( ) -> {
+    .out [ 0x16 ];
+}
+
+.opcode ASLC {{ }}
+.with ( ) -> {
+    .out [ 0x17 ];
+}
+
+.opcode LSRC {{ }}
+.with ( ) -> {
+    .out [ 0x18 ];
+}
+
+.opcode PHA {{ }}
+.with ( ) -> {
+    .out [ 0x19 ];
+}
+
+.opcode PLA {{ }}
+.with ( ) -> {
+    .out [ 0x1A ];
+}
+
+.opcode PHB {{ }}
+.with ( ) -> {
+    .out [ 0x1B ];
+}
+
+.opcode PLB {{ }}
+.with ( ) -> {
+    .out [ 0x1C ];
+}
+
+.opcode NOT {{ }}
+.with ( ) -> {
+    .out [ 0x1D ];
+}
+
+.opcode NEG {{ }}
+.with ( ) -> {
+    .out [ 0x1E ];
+}
+
+.opcode WAIT {{ }}
+.with ( ) -> {
+    .out [ 0x1F ];
+}
+
+// ---- alias
+
+.opcode TAB {{ }}
+.with ( ) -> {
+    .out [ 0x06 ];
+}
+
+.opcode TBA {{ }}
+.with ( ) -> {
+    .out [ 0x07 ];
+}
+
+.opcode TCA {{ }}
+.with ( ) -> {
+    .out [ 0x08 ];
+}
+
+.opcode TAC {{ }}
+.with ( ) -> {
+    .out [ 0x09 ];
+}
+
+.opcode INB {{ }}
+.with ( ) -> {
+    .out [ 0x98, 1 ];
+}
+
+.opcode DEB {{ }}
+.with ( ) -> {
+    .out [ 0x99, 1 ];
+}
+

@@ -1,0 +1,9 @@
+10 REM tabellina e somme con FOR annidati
+20 FOR I=1 TO 4
+30 S=0
+40 FOR J=1 TO I
+50 S=S+J
+60 NEXT J
+70 PRINT I*100+S
+80 NEXT I
+90 PRINT 9999
